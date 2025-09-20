@@ -1,0 +1,931 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GPU Wordle</title>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --success-color: #27ae60;
+            --warning-color: #f39c12; /* ORANGE for "Too Low" / "Too Old" */
+            --danger-color: #e74c3c;
+            --info-color: #3498db;
+            --light-color: #ecf0f1;
+            --dark-color: #2c3e50;
+            --mhz-high-color: #2980b9; /* BLUE for "Too High" / "Too New" */
+            --arch-present-color: #f39c12; /* Same as warning for architecture family */
+            --shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            --transition: all 0.3s ease;
+        }
+        body {
+            font-family: 'Roboto', sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #1a2a3a, #2c3e50);
+            color: #ecf0f1;
+            min-height: 100vh;
+        }
+        h1 {
+            text-align: center;
+            color: #fff;
+            margin-bottom: 5px;
+            font-size: 2.5rem;
+            font-weight: 700;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+            letter-spacing: 1px;
+            background: linear-gradient(to right, #3498db, #2ecc71);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        .subtitle {
+            text-align: center;
+            color: #bdc3c7;
+            margin-bottom: 25px;
+            font-style: italic;
+            font-size: 1.1rem;
+            letter-spacing: 0.5px;
+        }
+        .game-info {
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 15px;
+            margin-bottom: 25px;
+            font-size: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: var(--shadow);
+        }
+        .game-info ul {
+            margin: 10px 0;
+            padding-left: 20px;
+        }
+        .game-info li {
+            margin: 8px 0;
+            line-height: 1.5;
+        }
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(10px);
+            padding: 18px;
+            border-radius: 12px;
+            margin-bottom: 25px;
+            font-weight: bold;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: var(--shadow);
+        }
+        .guess-grid {
+            display: grid;
+            grid-template-columns: repeat(6, 1fr);
+            gap: 10px;
+            margin-bottom: 25px;
+            perspective: 1000px;
+        }
+        .guess-row {
+            display: contents;
+        }
+        .guess-cell {
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            min-height: 75px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 12px;
+            text-transform: uppercase;
+            border-radius: 8px;
+            padding: 8px;
+            text-align: center;
+            line-height: 1.3;
+            flex-direction: column;
+            box-sizing: border-box;
+            transition: var(--transition);
+            position: relative;
+            overflow: hidden;
+            font-family: 'Share Tech Mono', monospace;
+        }
+        .guess-cell::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            opacity: 0;
+            transition: var(--transition);
+            z-index: -1;
+        }
+        .guess-cell:hover::before {
+            opacity: 1;
+        }
+        .brand-correct { background-color: var(--success-color); border-color: #229954; color: white; }
+        .brand-present { background-color: var(--warning-color); border-color: #d68910; color: white; }
+        .brand-wrong { background-color: var(--danger-color); border-color: #c0392b; color: white; }
+        .arch-correct { background-color: var(--success-color); border-color: #229954; color: white; }
+        .arch-present { background-color: var(--arch-present-color); border-color: #d68910; color: white; }
+        .arch-wrong { background-color: var(--danger-color); border-color: #c0392b; color: white; }
+        .mem-correct { background-color: var(--success-color); border-color: #229954; color: white; }
+        .mem-lower { background-color: var(--warning-color); border-color: #d68910; color: white; }
+        .mem-higher { background-color: var(--mhz-high-color); border-color: #21618c; color: white; }
+        .tdp-correct { background-color: var(--success-color); border-color: #229954; color: white; }
+        .tdp-lower { background-color: var(--warning-color); border-color: #d68910; color: white; }
+        .tdp-higher { background-color: var(--mhz-high-color); border-color: #21618c; color: white; }
+        .perf-correct { background-color: var(--success-color); border-color: #229954; color: white; }
+        .perf-lower { background-color: var(--warning-color); border-color: #d68910; color: white; }
+        .perf-higher { background-color: var(--mhz-high-color); border-color: #21618c; color: white; }
+        .date-correct { background-color: var(--success-color); border-color: #229954; color: white; }
+        .date-older { background-color: var(--warning-color); border-color: #d68910; color: white; }
+        .date-newer { background-color: var(--mhz-high-color); border-color: #21618c; color: white; }
+        .input-area {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 25px;
+            position: relative;
+        }
+        input {
+            flex-grow: 1;
+            padding: 15px;
+            font-size: 16px;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            border-radius: 10px;
+            font-family: 'Roboto', sans-serif;
+            background: rgba(255, 255, 255, 0.1);
+            color: #fff;
+            transition: var(--transition);
+            box-shadow: var(--shadow);
+        }
+        input:focus {
+            outline: none;
+            border-color: var(--secondary-color);
+            background: rgba(255, 255, 255, 0.15);
+            box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.3);
+        }
+        button {
+            padding: 15px 24px;
+            background: linear-gradient(to bottom, var(--secondary-color), #2980b9);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 16px;
+            transition: var(--transition);
+            box-shadow: var(--shadow);
+            position: relative;
+            overflow: hidden;
+        }
+        button::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+            transition: left 0.5s;
+        }
+        button:hover::after {
+            left: 100%;
+        }
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0, 0, 0, 0.15);
+        }
+        button:disabled {
+            background: linear-gradient(to bottom, #95a5a6, #7f8c8d);
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: var(--shadow);
+        }
+        button:disabled:hover::after {
+            left: -100%;
+        }
+        .message {
+            text-align: center;
+            margin: 25px 0;
+            font-weight: bold;
+            min-height: 28px;
+            font-size: 18px;
+            padding: 15px;
+            border-radius: 10px;
+            transition: var(--transition);
+            box-shadow: var(--shadow);
+            font-family: 'Share Tech Mono', monospace;
+        }
+        .hint-btn {
+            background: linear-gradient(to bottom, var(--warning-color), #d68910);
+            margin-top: 15px;
+            width: 100%;
+        }
+        .hint-btn:hover {
+            background: linear-gradient(to bottom, #f5a623, #d68910);
+        }
+        .hint-area {
+            background: rgba(243, 156, 18, 0.15);
+            border: 2px solid var(--warning-color);
+            border-radius: 10px;
+            padding: 20px;
+            margin-top: 15px;
+            display: none;
+            font-weight: bold;
+            font-size: 16px;
+            box-shadow: var(--shadow);
+            animation: fadeIn 0.5s ease;
+        }
+        .new-game-btn {
+            background: linear-gradient(to bottom, var(--success-color), #229954);
+            margin-top: 20px;
+            width: 100%;
+        }
+        .new-game-btn:hover {
+            background: linear-gradient(to bottom, #2ecc71, #229954);
+        }
+        .attribute-key {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 15px;
+            margin-top: 30px;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(10px);
+            padding: 20px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: var(--shadow);
+        }
+        .key-item {
+            display: flex;
+            align-items: center;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .key-color {
+            width: 25px;
+            height: 25px;
+            margin-right: 8px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-radius: 5px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+            transition: var(--transition);
+        }
+        .key-item:hover .key-color {
+            transform: scale(1.1);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+        }
+        /* Autocomplete dropdown */
+        .autocomplete-items {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            z-index: 99;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-top: none;
+            background-color: rgba(44, 62, 80, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 0 0 10px 10px;
+            max-height: 280px;
+            overflow-y: auto;
+            box-shadow: 0 8px 25px rgba(0, 0, 0, 0.2);
+            margin-top: 2px;
+        }
+        .autocomplete-items div {
+            padding: 14px;
+            cursor: pointer;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 16px;
+            transition: var(--transition);
+            color: #ecf0f1;
+            display: flex;
+            align-items: center;
+        }
+        .autocomplete-items div:before {
+            content: "▶";
+            margin-right: 10px;
+            opacity: 0;
+            transition: var(--transition);
+            color: var(--secondary-color);
+            font-size: 12px;
+        }
+        .autocomplete-items div:hover,
+        .autocomplete-active {
+            background-color: var(--secondary-color) !important;
+            color: white;
+        }
+        .autocomplete-items div:hover:before,
+        .autocomplete-active:before {
+            opacity: 1;
+        }
+        /* Animations */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(-10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .pulse {
+            animation: pulse 1s infinite;
+        }
+        /* Win animation */
+        @keyframes celebrate {
+            0% { transform: scale(1); }
+            25% { transform: scale(1.05); }
+            50% { transform: scale(1); }
+            75% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .celebrate {
+            animation: celebrate 0.5s ease-in-out;
+        }
+        /* Responsive design */
+        @media (max-width: 768px) {
+            .guess-grid {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 8px;
+            }
+            .guess-cell {
+                min-height: 70px;
+                font-size: 11px;
+                padding: 6px;
+            }
+            .stats {
+                flex-direction: column;
+                gap: 10px;
+                text-align: center;
+            }
+            .attribute-key {
+                gap: 10px;
+                padding: 15px;
+                flex-wrap: wrap;
+            }
+            .key-color {
+                width: 20px;
+                height: 20px;
+            }
+            .key-item {
+                font-size: 10px;
+            }
+        }
+        @media (max-width: 480px) {
+            h1 {
+                font-size: 1.8rem;
+            }
+            .guess-cell {
+                min-height: 60px;
+                font-size: 10px;
+                padding: 5px;
+            }
+            input, button {
+                padding: 12px;
+            }
+        }
+        /* GPU Chip decoration */
+        .gpu-chip {
+            position: absolute;
+            width: 60px;
+            height: 60px;
+            background: rgba(44, 62, 80, 0.7);
+            border-radius: 8px;
+            border: 2px solid #3498db;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 10px;
+            text-align: center;
+            z-index: -1;
+            opacity: 0.7;
+        }
+        .chip-1 {
+            top: 20px;
+            right: 20px;
+            transform: rotate(15deg);
+        }
+        .chip-2 {
+            bottom: 30px;
+            left: 20px;
+            transform: rotate(-10deg);
+        }
+    </style>
+</head>
+<body>
+    <div class="gpu-chip chip-1">GPU<br>WORDLE</div>
+    <div class="gpu-chip chip-2">GUESS<br>THE<br>GPU</div>
+    <h1>GPU Wordle</h1>
+    <div class="subtitle">Guess the mystery GPU in 6 tries</div>
+    <div class="game-info">
+        <p><strong>How to play:</strong> Guess the GPU! You have 6 attempts to guess the correct graphics card. After each guess, you'll see how close you were:</p>
+        <ul>
+            <li><strong>Brand</strong>: Green = correct, Orange = wrong brand</li>
+            <li><strong>Architecture</strong>: Green = correct, Orange = same family, Red = wrong</li>
+            <li><strong>Memory</strong>: Green = correct, <span style="color: #f39c12;">Orange = too low</span>, <span style="color: #2980b9;">Blue = too high</span></li>
+            <li><strong>TDP</strong>: Green = correct, <span style="color: #f39c12;">Orange = too low</span>, <span style="color: #2980b9;">Blue = too high</span></li>
+            <li><strong>Release Date</strong>: Green = correct, <span style="color: #f39c12;">Orange = too old</span>, <span style="color: #2980b9;">Blue = too new</span></li>
+            <li><strong>Performance Tier</strong>: Green = correct, <span style="color: #f39c12;">Orange = too low</span>, <span style="color: #2980b9;">Blue = too high</span></li>
+        </ul>
+    <div class="attribute-key">
+        <div class="key-item"><div class="key-color brand-correct"></div>Correct</div>
+        <div class="key-item"><div class="key-color brand-present"></div>Close</div>
+        <div class="key-item"><div class="key-color brand-wrong"></div>Wrong</div>
+        <div class="key-item"><div class="key-color mem-lower"></div>Too Low / Old</div>
+        <div class="key-item"><div class="key-color mem-higher"></div>Too High / New</div>
+        <div class="key-item"><div class="key-color arch-present"></div>Same Family</div>
+    </div>
+        <p><strong>Tip:</strong> Start with popular GPUs like RTX 4090 or RX 7900 XTX to narrow down the attributes!</p>
+    </div>
+    <div class="stats">
+        <div>Attempts: <span id="attempt-count">0</span>/6</div>
+        <div>Game #: <span id="game-number">1</span></div>
+    </div>
+    <div id="guess-grid" class="guess-grid">
+        <!-- Guess rows will be added here dynamically -->
+    </div>
+    <div class="input-area">
+        <input type="text" id="guess-input" placeholder="Enter GPU name (e.g., RTX 4090 or RX 7900 XT)">
+        <button id="guess-btn">Guess</button>
+    </div>
+    <div id="autocomplete-list" class="autocomplete-items" style="display: none;"></div>
+    <div class="message" id="message"></div>
+    <button class="hint-btn" id="hint-btn">Get Hint</button>
+    <div class="hint-area" id="hint-area"></div>
+    <button class="new-game-btn" id="new-game-btn">New Game</button>
+<script>
+    // Expanded GPU database
+    const gpus = [
+        // NVIDIA GeForce RTX 40 Series (Ada Lovelace)
+        { name: "RTX 4090", brand: "NVIDIA", architecture: "Ada Lovelace", memory: 24, tdp: 450, perfTier: 10, releaseDate: "2022-10" },
+        { name: "RTX 4080", brand: "NVIDIA", architecture: "Ada Lovelace", memory: 16, tdp: 320, perfTier: 9, releaseDate: "2022-11" },
+        { name: "RTX 4070 Ti", brand: "NVIDIA", architecture: "Ada Lovelace", memory: 12, tdp: 285, perfTier: 8, releaseDate: "2023-01" },
+        { name: "RTX 4070", brand: "NVIDIA", architecture: "Ada Lovelace", memory: 12, tdp: 200, perfTier: 7, releaseDate: "2023-04" },
+        { name: "RTX 4060 Ti 16GB", brand: "NVIDIA", architecture: "Ada Lovelace", memory: 16, tdp: 165, perfTier: 6, releaseDate: "2023-05" },
+        { name: "RTX 4060 Ti 8GB", brand: "NVIDIA", architecture: "Ada Lovelace", memory: 8, tdp: 160, perfTier: 6, releaseDate: "2023-05" },
+        { name: "RTX 4060", brand: "NVIDIA", architecture: "Ada Lovelace", memory: 8, tdp: 115, perfTier: 5, releaseDate: "2023-06" },
+
+        // NVIDIA GeForce RTX 30 Series (Ampere)
+        { name: "RTX 3090 Ti", brand: "NVIDIA", architecture: "Ampere", memory: 24, tdp: 450, perfTier: 9, releaseDate: "2022-03" },
+        { name: "RTX 3090", brand: "NVIDIA", architecture: "Ampere", memory: 24, tdp: 350, perfTier: 8, releaseDate: "2020-09" },
+        { name: "RTX 3080 Ti", brand: "NVIDIA", architecture: "Ampere", memory: 12, tdp: 350, perfTier: 8, releaseDate: "2021-06" },
+        { name: "RTX 3080 12GB", brand: "NVIDIA", architecture: "Ampere", memory: 12, tdp: 350, perfTier: 8, releaseDate: "2022-01" },
+        { name: "RTX 3080", brand: "NVIDIA", architecture: "Ampere", memory: 10, tdp: 320, perfTier: 7, releaseDate: "2020-09" },
+        { name: "RTX 3070 Ti", brand: "NVIDIA", architecture: "Ampere", memory: 8, tdp: 290, perfTier: 7, releaseDate: "2021-06" },
+        { name: "RTX 3070", brand: "NVIDIA", architecture: "Ampere", memory: 8, tdp: 220, perfTier: 6, releaseDate: "2020-10" },
+        { name: "RTX 3060 Ti", brand: "NVIDIA", architecture: "Ampere", memory: 8, tdp: 200, perfTier: 6, releaseDate: "2020-12" },
+        { name: "RTX 3060 12GB", brand: "NVIDIA", architecture: "Ampere", memory: 12, tdp: 170, perfTier: 5, releaseDate: "2021-02" },
+        { name: "RTX 3050", brand: "NVIDIA", architecture: "Ampere", memory: 8, tdp: 130, perfTier: 4, releaseDate: "2022-01" },
+
+        // NVIDIA GeForce RTX 20 Series (Turing)
+        { name: "RTX 2080 Ti", brand: "NVIDIA", architecture: "Turing", memory: 11, tdp: 250, perfTier: 7, releaseDate: "2018-09" },
+        { name: "RTX 2080 Super", brand: "NVIDIA", architecture: "Turing", memory: 8, tdp: 250, perfTier: 7, releaseDate: "2019-07" },
+        { name: "RTX 2080", brand: "NVIDIA", architecture: "Turing", memory: 8, tdp: 215, perfTier: 6, releaseDate: "2018-09" },
+        { name: "RTX 2070 Super", brand: "NVIDIA", architecture: "Turing", memory: 8, tdp: 215, perfTier: 6, releaseDate: "2019-07" },
+        { name: "RTX 2070", brand: "NVIDIA", architecture: "Turing", memory: 8, tdp: 175, perfTier: 5, releaseDate: "2018-10" },
+        { name: "RTX 2060 Super", brand: "NVIDIA", architecture: "Turing", memory: 8, tdp: 175, perfTier: 5, releaseDate: "2019-07" },
+        { name: "RTX 2060", brand: "NVIDIA", architecture: "Turing", memory: 6, tdp: 160, perfTier: 4, releaseDate: "2019-01" },
+
+        // NVIDIA GeForce GTX 16 Series (Turing)
+        { name: "GTX 1660 Ti", brand: "NVIDIA", architecture: "Turing", memory: 6, tdp: 120, perfTier: 4, releaseDate: "2019-02" },
+        { name: "GTX 1660 Super", brand: "NVIDIA", architecture: "Turing", memory: 6, tdp: 125, perfTier: 4, releaseDate: "2019-10" },
+        { name: "GTX 1660", brand: "NVIDIA", architecture: "Turing", memory: 6, tdp: 120, perfTier: 4, releaseDate: "2019-03" },
+        { name: "GTX 1650 Super", brand: "NVIDIA", architecture: "Turing", memory: 4, tdp: 100, perfTier: 3, releaseDate: "2019-11" },
+        { name: "GTX 1650", brand: "NVIDIA", architecture: "Turing", memory: 4, tdp: 75, perfTier: 3, releaseDate: "2019-04" },
+
+        // NVIDIA GeForce GTX 10 Series (Pascal)
+        { name: "GTX 1080 Ti", brand: "NVIDIA", architecture: "Pascal", memory: 11, tdp: 250, perfTier: 7, releaseDate: "2017-03" },
+        { name: "GTX 1080", brand: "NVIDIA", architecture: "Pascal", memory: 8, tdp: 180, perfTier: 6, releaseDate: "2016-05" },
+        { name: "GTX 1070 Ti", brand: "NVIDIA", architecture: "Pascal", memory: 8, tdp: 180, perfTier: 6, releaseDate: "2017-11" },
+        { name: "GTX 1070", brand: "NVIDIA", architecture: "Pascal", memory: 8, tdp: 150, perfTier: 5, releaseDate: "2016-06" },
+        { name: "GTX 1060 6GB", brand: "NVIDIA", architecture: "Pascal", memory: 6, tdp: 120, perfTier: 4, releaseDate: "2016-07" },
+        { name: "GTX 1060 3GB", brand: "NVIDIA", architecture: "Pascal", memory: 3, tdp: 120, perfTier: 4, releaseDate: "2016-08" },
+        { name: "GTX 1050 Ti", brand: "NVIDIA", architecture: "Pascal", memory: 4, tdp: 75, perfTier: 3, releaseDate: "2016-10" },
+        { name: "GTX 1050", brand: "NVIDIA", architecture: "Pascal", memory: 2, tdp: 75, perfTier: 2, releaseDate: "2016-10" },
+
+        // AMD Radeon RX 7000 Series (RDNA 3)
+        { name: "RX 7900 XTX", brand: "AMD", architecture: "RDNA 3", memory: 24, tdp: 355, perfTier: 9, releaseDate: "2022-12" },
+        { name: "RX 7900 XT", brand: "AMD", architecture: "RDNA 3", memory: 20, tdp: 300, perfTier: 8, releaseDate: "2022-12" },
+        { name: "RX 7800 XT", brand: "AMD", architecture: "RDNA 3", memory: 16, tdp: 263, perfTier: 7, releaseDate: "2023-09" },
+        { name: "RX 7700 XT", brand: "AMD", architecture: "RDNA 3", memory: 12, tdp: 245, perfTier: 6, releaseDate: "2023-09" },
+        { name: "RX 7600", brand: "AMD", architecture: "RDNA 3", memory: 8, tdp: 165, perfTier: 5, releaseDate: "2023-05" },
+
+        // AMD Radeon RX 6000 Series (RDNA 2)
+        { name: "RX 6950 XT", brand: "AMD", architecture: "RDNA 2", memory: 16, tdp: 335, perfTier: 8, releaseDate: "2022-05" },
+        { name: "RX 6900 XT", brand: "AMD", architecture: "RDNA 2", memory: 16, tdp: 300, perfTier: 8, releaseDate: "2020-12" },
+        { name: "RX 6800 XT", brand: "AMD", architecture: "RDNA 2", memory: 16, tdp: 300, perfTier: 7, releaseDate: "2020-11" },
+        { name: "RX 6800", brand: "AMD", architecture: "RDNA 2", memory: 16, tdp: 250, perfTier: 7, releaseDate: "2020-11" },
+        { name: "RX 6750 XT", brand: "AMD", architecture: "RDNA 2", memory: 12, tdp: 250, perfTier: 6, releaseDate: "2022-05" },
+        { name: "RX 6700 XT", brand: "AMD", architecture: "RDNA 2", memory: 12, tdp: 230, perfTier: 6, releaseDate: "2021-03" },
+        { name: "RX 6650 XT", brand: "AMD", architecture: "RDNA 2", memory: 8, tdp: 180, perfTier: 5, releaseDate: "2022-05" },
+        { name: "RX 6600 XT", brand: "AMD", architecture: "RDNA 2", memory: 8, tdp: 160, perfTier: 5, releaseDate: "2021-08" },
+        { name: "RX 6600", brand: "AMD", architecture: "RDNA 2", memory: 8, tdp: 132, perfTier: 4, releaseDate: "2021-10" },
+        { name: "RX 6500 XT", brand: "AMD", architecture: "RDNA 2", memory: 4, tdp: 107, perfTier: 3, releaseDate: "2022-01" },
+        { name: "RX 6400", brand: "AMD", architecture: "RDNA 2", memory: 4, tdp: 53, perfTier: 2, releaseDate: "2022-01" },
+
+        // AMD Radeon RX 5000 Series (RDNA 1)
+        { name: "RX 5700 XT", brand: "AMD", architecture: "RDNA 1", memory: 8, tdp: 225, perfTier: 6, releaseDate: "2019-07" },
+        { name: "RX 5700", brand: "AMD", architecture: "RDNA 1", memory: 8, tdp: 180, perfTier: 5, releaseDate: "2019-07" },
+        { name: "RX 5600 XT", brand: "AMD", architecture: "RDNA 1", memory: 6, tdp: 150, perfTier: 5, releaseDate: "2020-01" },
+        { name: "RX 5500 XT 8GB", brand: "AMD", architecture: "RDNA 1", memory: 8, tdp: 130, perfTier: 4, releaseDate: "2019-12" },
+        { name: "RX 5500 XT 4GB", brand: "AMD", architecture: "RDNA 1", memory: 4, tdp: 130, perfTier: 4, releaseDate: "2019-12" },
+
+        // AMD Radeon RX Vega / 500 Series (GCN)
+        { name: "Radeon VII", brand: "AMD", architecture: "GCN 5.0", memory: 16, tdp: 300, perfTier: 6, releaseDate: "2019-02" },
+        { name: "RX Vega 64", brand: "AMD", architecture: "GCN 5.0", memory: 8, tdp: 295, perfTier: 6, releaseDate: "2017-08" },
+        { name: "RX Vega 56", brand: "AMD", architecture: "GCN 5.0", memory: 8, tdp: 210, perfTier: 5, releaseDate: "2017-08" },
+        { name: "RX 590", brand: "AMD", architecture: "GCN 4.0", memory: 8, tdp: 175, perfTier: 4, releaseDate: "2018-11" },
+        { name: "RX 580", brand: "AMD", architecture: "GCN 4.0", memory: 8, tdp: 185, perfTier: 4, releaseDate: "2017-04" },
+        { name: "RX 570", brand: "AMD", architecture: "GCN 4.0", memory: 4, tdp: 150, perfTier: 3, releaseDate: "2017-04" },
+        { name: "RX 560", brand: "AMD", architecture: "GCN 4.0", memory: 4, tdp: 75, perfTier: 2, releaseDate: "2017-04" },
+
+        // Intel Arc (Alchemist)
+        { name: "Arc A770 16GB", brand: "Intel", architecture: "Alchemist", memory: 16, tdp: 225, perfTier: 6, releaseDate: "2022-10" },
+        { name: "Arc A770 8GB", brand: "Intel", architecture: "Alchemist", memory: 8, tdp: 225, perfTier: 6, releaseDate: "2022-10" },
+        { name: "Arc A750", brand: "Intel", architecture: "Alchemist", memory: 8, tdp: 225, perfTier: 5, releaseDate: "2022-10" },
+        { name: "Arc A580", brand: "Intel", architecture: "Alchemist", memory: 8, tdp: 175, perfTier: 4, releaseDate: "2022-10" },
+        { name: "Arc A380", brand: "Intel", architecture: "Alchemist", memory: 6, tdp: 75, perfTier: 3, releaseDate: "2022-06" },
+
+        // NVIDIA Titan / Workstation
+        { name: "Titan RTX", brand: "NVIDIA", architecture: "Turing", memory: 24, tdp: 280, perfTier: 8, releaseDate: "2018-12" },
+        { name: "Titan V", brand: "NVIDIA", architecture: "Volta", memory: 12, tdp: 250, perfTier: 8, releaseDate: "2017-12" },
+        { name: "Titan Xp", brand: "NVIDIA", architecture: "Pascal", memory: 12, tdp: 250, perfTier: 7, releaseDate: "2017-04" },
+        { name: "Quadro RTX 6000", brand: "NVIDIA", architecture: "Turing", memory: 24, tdp: 260, perfTier: 8, releaseDate: "2018-08" },
+
+        // AMD Radeon Pro / Instinct
+        { name: "Radeon Pro W7900", brand: "AMD", architecture: "RDNA 3", memory: 48, tdp: 295, perfTier: 9, releaseDate: "2023-04" },
+        { name: "Instinct MI300X", brand: "AMD", architecture: "CDNA 3", memory: 192, tdp: 750, perfTier: 10, releaseDate: "2023-12" },
+
+        // Legacy / Historical
+        { name: "GTX 980 Ti", brand: "NVIDIA", architecture: "Maxwell", memory: 6, tdp: 250, perfTier: 6, releaseDate: "2015-06" },
+        { name: "GTX 980", brand: "NVIDIA", architecture: "Maxwell", memory: 4, tdp: 165, perfTier: 5, releaseDate: "2014-09" },
+        { name: "GTX 780 Ti", brand: "NVIDIA", architecture: "Kepler", memory: 3, tdp: 250, perfTier: 5, releaseDate: "2013-11" },
+        { name: "HD 7970", brand: "AMD", architecture: "GCN 1.0", memory: 3, tdp: 250, perfTier: 5, releaseDate: "2012-01" },
+        { name: "GTX 480", brand: "NVIDIA", architecture: "Fermi", memory: 1.5, tdp: 250, perfTier: 4, releaseDate: "2010-03" },
+        { name: "Radeon HD 5870", brand: "AMD", architecture: "TeraScale 2", memory: 1, tdp: 188, perfTier: 4, releaseDate: "2009-09" },
+
+        // Upcoming / Preview
+        { name: "RTX 5090", brand: "NVIDIA", architecture: "Blackwell", memory: 32, tdp: 550, perfTier: 10, releaseDate: "2024-11" },
+        { name: "RX 8900 XT", brand: "AMD", architecture: "RDNA 4", memory: 20, tdp: 350, perfTier: 9, releaseDate: "2024-10" }
+    ];
+
+    let targetGPU;
+    let attempts = 0;
+    const maxAttempts = 6;
+    let gameWon = false;
+    let currentFocus = -1;
+
+    // Initialize game
+    function initGame() {
+        // Reset game state
+        attempts = 0;
+        gameWon = false;
+        document.getElementById('guess-grid').innerHTML = '';
+        document.getElementById('attempt-count').textContent = '0';
+        document.getElementById('message').textContent = '';
+        document.getElementById('message').style.color = '';
+        document.getElementById('message').style.backgroundColor = '';
+        document.getElementById('hint-area').style.display = 'none';
+        document.getElementById('autocomplete-list').style.display = 'none';
+
+        // Select a random target GPU
+        targetGPU = gpus[Math.floor(Math.random() * gpus.length)];
+        console.log("Target GPU:", targetGPU.name); // For debugging
+
+        // Create empty rows
+        for (let i = 0; i < maxAttempts; i++) {
+            const row = document.createElement('div');
+            row.className = 'guess-row';
+            for (let j = 0; j < 6; j++) {
+                const cell = document.createElement('div');
+                cell.className = 'guess-cell';
+                cell.innerHTML = '&nbsp;';
+                cell.id = `cell-${i}-${j}`;
+                row.appendChild(cell);
+            }
+            document.getElementById('guess-grid').appendChild(row);
+        }
+
+        // Focus input
+        document.getElementById('guess-input').focus();
+        // Enable guess button
+        document.getElementById('guess-btn').disabled = false;
+    }
+
+    // Function to get architecture family
+    function getArchitectureFamily(arch) {
+        const normalizedArch = arch.toLowerCase();
+        if (normalizedArch.includes('ada lovelace')) return 'ada';
+        if (normalizedArch.includes('ampere')) return 'ampere';
+        if (normalizedArch.includes('turing')) return 'turing';
+        if (normalizedArch.includes('pascal')) return 'pascal';
+        if (normalizedArch.includes('maxwell')) return 'maxwell';
+        if (normalizedArch.includes('kepler')) return 'kepler';
+        if (normalizedArch.includes('fermi')) return 'fermi';
+        if (normalizedArch.includes('rdna 3')) return 'rdna3';
+        if (normalizedArch.includes('rdna 2')) return 'rdna2';
+        if (normalizedArch.includes('rdna 1')) return 'rdna1';
+        if (normalizedArch.includes('rdna')) return 'rdna';
+        if (normalizedArch.includes('gcn 5.0')) return 'gcn5';
+        if (normalizedArch.includes('gcn 4.0')) return 'gcn4';
+        if (normalizedArch.includes('gcn')) return 'gcn';
+        if (normalizedArch.includes('alchemist')) return 'alchemist';
+        if (normalizedArch.includes('blackwell')) return 'blackwell';
+        return arch;
+    }
+
+    // Evaluate guess
+    function evaluateGuess(guess) {
+        // Find the GPU in our database (case insensitive)
+        const gpu = gpus.find(g => g.name.toLowerCase() === guess.toLowerCase());
+        if (!gpu) {
+            return null;
+        }
+
+        // Brand evaluation
+        let brandResult = "brand-wrong";
+        if (gpu.brand === targetGPU.brand) {
+            brandResult = "brand-correct";
+        }
+
+        // Architecture evaluation
+        let archResult = "arch-wrong";
+        if (gpu.architecture === targetGPU.architecture) {
+            archResult = "arch-correct";
+        } else {
+            const gpuArchFamily = getArchitectureFamily(gpu.architecture);
+            const targetArchFamily = getArchitectureFamily(targetGPU.architecture);
+            if (gpuArchFamily === targetArchFamily) {
+                archResult = "arch-present";
+            }
+        }
+
+        // Memory evaluation
+        let memResult = "mem-correct";
+        if (gpu.memory < targetGPU.memory) {
+            memResult = "mem-lower";
+        } else if (gpu.memory > targetGPU.memory) {
+            memResult = "mem-higher";
+        }
+
+        // TDP evaluation
+        let tdpResult = "tdp-correct";
+        if (gpu.tdp < targetGPU.tdp) {
+            tdpResult = "tdp-lower";
+        } else if (gpu.tdp > targetGPU.tdp) {
+            tdpResult = "tdp-higher";
+        }
+
+        // Release date evaluation
+        let dateResult = "date-correct";
+        const gpuDate = new Date(gpu.releaseDate);
+        const targetDate = new Date(targetGPU.releaseDate);
+        if (gpuDate < targetDate) {
+            dateResult = "date-older";
+        } else if (gpuDate > targetDate) {
+            dateResult = "date-newer";
+        }
+
+        // Performance Tier evaluation
+        let perfResult = "perf-correct";
+        if (gpu.perfTier < targetGPU.perfTier) {
+            perfResult = "perf-lower";
+        } else if (gpu.perfTier > targetGPU.perfTier) {
+            perfResult = "perf-higher";
+        }
+
+        return {
+            brand: brandResult,
+            arch: archResult,
+            mem: memResult,
+            tdp: tdpResult,
+            date: dateResult,
+            perf: perfResult,
+            gpu: gpu
+        };
+    }
+
+    // Display guess result
+    function displayGuessResult(result, row) {
+        const attributes = ['brand', 'arch', 'mem', 'tdp', 'date', 'perf'];
+        const attributeNames = ['Brand', 'Architecture', 'Memory (GB)', 'TDP (W)', 'Release', 'Perf Tier'];
+
+        attributes.forEach((attr, i) => {
+            const cell = document.getElementById(`cell-${row}-${i}`);
+            cell.className = `guess-cell ${result[attr]}`;
+
+            if (attr === 'mem') {
+                cell.textContent = `${attributeNames[i]}: ${result.gpu.memory}`;
+            } else if (attr === 'tdp') {
+                cell.textContent = `${attributeNames[i]}: ${result.gpu.tdp}`;
+            } else if (attr === 'perf') {
+                cell.textContent = `${attributeNames[i]}: ${result.gpu.perfTier}/10`;
+            } else if (attr === 'date') {
+                const dateStr = result.gpu.releaseDate;
+                const formattedDate = dateStr.substring(0, 4) + '-' + dateStr.substring(5);
+                cell.textContent = `${attributeNames[i]}: ${formattedDate}`;
+            } else if (attr === 'arch') {
+                cell.textContent = `${attributeNames[i]}: ${result.gpu.architecture}`;
+            } else {
+                cell.textContent = `${attributeNames[i]}: ${result.gpu[attr]}`;
+            }
+
+            if (result[attr].includes('correct')) {
+                setTimeout(() => {
+                    cell.classList.add('celebrate');
+                    setTimeout(() => {
+                        cell.classList.remove('celebrate');
+                    }, 500);
+                }, 100 * i);
+            }
+        });
+    }
+
+    // Handle guess submission
+    function submitGuess() {
+        if (gameWon || attempts >= maxAttempts) {
+            return;
+        }
+
+        const guessInput = document.getElementById('guess-input');
+        const guess = guessInput.value.trim();
+
+        if (!guess) {
+            showMessage('Please enter a GPU name', '#e74c3c');
+            return;
+        }
+
+        const result = evaluateGuess(guess);
+        if (!result) {
+            showMessage('GPU not found. Start typing for suggestions.', '#e74c3c');
+            return;
+        }
+
+        displayGuessResult(result, attempts);
+        attempts++;
+        document.getElementById('attempt-count').textContent = attempts;
+
+        // Check for win
+        if (result.brand === "brand-correct" &&
+            result.arch === "arch-correct" &&
+            result.mem === "mem-correct" &&
+            result.tdp === "tdp-correct" &&
+            result.date === "date-correct" &&
+            result.perf === "perf-correct") {
+            gameWon = true;
+            showMessage(`🎉 Congratulations! You guessed ${targetGPU.name} correctly!`, '#27ae60');
+            document.getElementById('guess-btn').disabled = true;
+            document.getElementById('guess-grid').classList.add('pulse');
+            setTimeout(() => {
+                document.getElementById('guess-grid').classList.remove('pulse');
+            }, 2000);
+        } else if (attempts >= maxAttempts) {
+            showMessage(`😔 Game over! The answer was ${targetGPU.name}`, '#e74c3c');
+            document.getElementById('guess-btn').disabled = true;
+        } else {
+            document.getElementById('message').textContent = '';
+        }
+
+        guessInput.value = '';
+        document.getElementById('autocomplete-list').style.display = 'none';
+    }
+
+    function showMessage(text, bgColor) {
+        const messageEl = document.getElementById('message');
+        messageEl.textContent = text;
+        messageEl.style.backgroundColor = bgColor;
+        messageEl.style.color = 'white';
+    }
+
+    // Autocomplete functionality
+    function autocomplete(input) {
+        const val = input.value.trim().toLowerCase();
+        closeAllLists();
+        if (!val) {
+            document.getElementById('autocomplete-list').style.display = 'none';
+            return;
+        }
+
+        currentFocus = -1;
+        const autocompleteList = document.getElementById('autocomplete-list');
+        autocompleteList.innerHTML = '';
+
+        const matchingGPUs = gpus.filter(gpu =>
+            gpu.name.toLowerCase().includes(val.toLowerCase())
+        ).slice(0, 10);
+
+        if (matchingGPUs.length === 0) {
+            autocompleteList.style.display = 'none';
+            return;
+        }
+
+        matchingGPUs.forEach(gpu => {
+            const div = document.createElement('div');
+            div.innerHTML = gpu.name;
+            div.addEventListener('click', function () {
+                input.value = gpu.name;
+                closeAllLists();
+                document.getElementById('guess-btn').focus();
+            });
+            autocompleteList.appendChild(div);
+        });
+
+        autocompleteList.style.display = 'block';
+    }
+
+    function closeAllLists() {
+        document.getElementById('autocomplete-list').style.display = 'none';
+        currentFocus = -1;
+    }
+
+    function addActive(items) {
+        if (!items.length) return false;
+        for (let i = 0; i < items.length; i++) {
+            items[i].classList.remove("autocomplete-active");
+        }
+        if (currentFocus >= items.length) currentFocus = 0;
+        if (currentFocus < 0) currentFocus = (items.length - 1);
+        items[currentFocus].classList.add("autocomplete-active");
+    }
+
+    // Event Listeners
+    document.getElementById('guess-btn').addEventListener('click', submitGuess);
+
+    document.getElementById('guess-input').addEventListener('keypress', function (e) {
+        if (e.key === 'Enter') {
+            const autocompleteList = document.getElementById('autocomplete-list');
+            if (autocompleteList.style.display === 'block') {
+                const activeItem = autocompleteList.querySelector('.autocomplete-active');
+                if (activeItem) {
+                    this.value = activeItem.textContent;
+                    autocompleteList.style.display = 'none';
+                    return;
+                }
+            }
+            submitGuess();
+        }
+    });
+
+    document.getElementById('hint-btn').addEventListener('click', function () {
+        const hintArea = document.getElementById('hint-area');
+        hintArea.style.display = 'block';
+        let hint = "";
+
+        if (attempts >= 5) {
+            hint = `The GPU is from ${targetGPU.brand}.`;
+        } else if (attempts >= 4) {
+            hint = `It has ${targetGPU.memory}GB of VRAM.`;
+        } else if (attempts >= 3) {
+            hint = `It uses the "${targetGPU.architecture}" architecture.`;
+        } else if (attempts >= 2) {
+            hint = `Its TDP is ${targetGPU.tdp} Watts.`;
+        } else {
+            hint = `It was released in ${targetGPU.releaseDate.substring(0, 4)}.`;
+        }
+        hintArea.textContent = hint;
+    });
+
+    document.getElementById('new-game-btn').addEventListener('click', function () {
+        initGame();
+    });
+
+    document.getElementById('guess-input').addEventListener('input', function () {
+        autocomplete(this);
+    });
+
+    document.getElementById('guess-input').addEventListener("keydown", function (e) {
+        const autocompleteList = document.getElementById('autocomplete-list');
+        const items = autocompleteList.getElementsByTagName('div');
+        if (e.key === "ArrowDown") {
+            e.preventDefault();
+            currentFocus++;
+            addActive(items);
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            currentFocus--;
+            addActive(items);
+        } else if (e.key === "Escape") {
+            closeAllLists();
+        }
+    });
+
+    document.addEventListener("click", function (e) {
+        if (e.target !== document.getElementById('guess-input') && e.target.parentNode !== document.getElementById('guess-input')) {
+            closeAllLists();
+        }
+    });
+
+    // Start the game
+    initGame();
+</script>
+</body>
+</html>
